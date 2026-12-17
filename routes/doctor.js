@@ -1,6 +1,10 @@
 import express from "express";
 import Doctor from "../models/DoctorSchema.js";
 import multer from "multer";
+import mongoose from 'mongoose';
+import Appointment from '../models/AppointmentSchema.js';
+import auth from '../auth/Middleware.js';
+import { CLINIC_TIME_ZONE, slotsForDay } from '../services/slots.js';
 const router = express.Router();
 
 const storage = multer.diskStorage({
@@ -14,19 +18,19 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage: storage });
 
-router.post("/addDoctors", upload.single("image"), async (req, res) => {
+router.post("/addDoctors", auth("admin"), upload.single("image"), async (req, res) => {
   try {
     const { name, specialty, description, experienceYears } = req.body;
 
     const image = req.file ? req.file.fieldname : null;
-    if ((!name || !specialty || !description || !experienceYears, !image))
+    if (!name || !specialty || !description || !experienceYears || !image)
       return res.status(400).json({ message: "all Field are required" });
     const newDoctor = new Doctor({
       name,
       specialty,
       description,
       experienceYears,
-      image: req.file?.filename,
+      Image: req.file?.filename,
     });
 
     const savedDoctors = await newDoctor.save();
@@ -42,15 +46,23 @@ router.get("/allDoctors", async (req, res) => {
   res.json(doctors);
 });
 
+router.get('/:id/slots', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!mongoose.isObjectIdOrHexString(req.params.id) || !await Doctor.exists({ _id: req.params.id })) {
+    return res.status(404).json({ message: 'Doctor not found.' });
+  }
+  const slots = slotsForDay(req.query.day);
+  if (slots === null) return res.status(400).json({ message: 'Choose a valid date within the next 30 days.' });
+  const booked = await Appointment.find({ doctor: req.params.id, date: { $in: slots } }).select('date').lean();
+  const taken = new Set(booked.map(entry => entry.date.getTime()));
+  return res.json({ timeZone: CLINIC_TIME_ZONE, slots: slots.filter(slot => !taken.has(slot.getTime())) });
+});
+
 router.get("/:id", async (req, res) => {
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(404).json({ message: 'Doctor not found.' });
   const doctor = await Doctor.findById(req.params.id);
   if (!doctor) return res.status(404).json({ message: "Doctor not found" });
   res.json(doctor);
 });
 
 export default router;
-
-
-
-
-// "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Ikhhc3NhbkBnbWFpbC5jb20iLCJpZCI6IjY4Y2E3M2M4NjExNjQwMTQ1MDhjMGU4YiIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc1ODA5ODM3NiwiZXhwIjoxNzU4NzAzMTc2fQ.B6rXLj8OaGhyyR1L0b5yWbDVBYTFIPWt2w3LNbsVkgY"

@@ -5,8 +5,8 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 
 router.post("/register", async (req, res) => {
-  const { name, email, password, role = "user" } = req.body;
-  if (!name || !email || !password)
+  const { name, email, password } = req.body || {};
+  if (![name, email, password].every(value => typeof value === "string" && value.trim()))
     return res.status(400).json({ message: "All fields are required" });
 
   const userExist = await User.findOne({ email });
@@ -18,7 +18,7 @@ router.post("/register", async (req, res) => {
     name,
     email,
     password: hashPassword,
-    role,
+    role: "user",
   });
 
   let token = jwt.sign(
@@ -42,14 +42,14 @@ router.post("/register", async (req, res) => {
 });
 
 router.post("/signin", async (req, res) => {
-  const { email, password } = req.body;
-  if ((!email, !password))
+  const { email, password } = req.body || {};
+  if (![email, password].every(value => typeof value === "string" && value.trim()))
     return res.status(400).json({ message: "Email and password are required" });
   const user = await User.findOne({ email });
-  if (!user) return res.status(400).json({ message: "user Not Found" });
+  if (!user) return res.status(400).json({ message: "Email or password is incorrect." });
   const match = await bcrypt.compare(password, user.password);
   if (!match)
-    return res.status(400).json({ message: "Password is Not correct" });
+    return res.status(400).json({ message: "Email or password is incorrect." });
   const token = jwt.sign({ id: user._id ,role:user.role}, process.env.SECRET_KEY, {
     expiresIn: "1w",
   });
